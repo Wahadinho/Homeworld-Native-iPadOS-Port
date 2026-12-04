@@ -1,0 +1,1213 @@
+diff --git a/src/Game/BigFile.c b/src/Game/BigFile.c
+index f7502daa..f65cc02f 100644
+--- a/src/Game/BigFile.c
++++ b/src/Game/BigFile.c
+@@ -2443,7 +2443,9 @@ int bigExtract(char *bigFilename, int numFiles, char *filenames[], int optFreshe
+                 strcat(mkdir, "'");
+                 
+                 // actually create the directory
++                #ifndef __IPHONEOS__
+                 system(mkdir);
++#endif
+                 
+                 // put the string back the way it was before
+                 *ptr = '/';
+diff --git a/src/Game/Camera.c b/src/Game/Camera.c
+index 72822162..2423b914 100644
+--- a/src/Game/Camera.c
++++ b/src/Game/Camera.c
+@@ -392,6 +392,32 @@ sdword cameraControl(Camera *camera, bool32 EnforceShipDistances)
+     }
+ 
+ 
++#ifdef __IPHONEOS__
++    extern real32 gTouchPanX;
++    extern real32 gTouchPanY;
++    if (gTouchPanX != 0.0f || gTouchPanY != 0.0f)
++    {
++        vector forward, right, moveVec;
++        real32 scale = camera->distance * 0.0024f;
++        vecSub(forward, camera->lookatpoint, camera->eyeposition);
++        forward.z = 0.0f;
++        if (vecMagnitudeSquared(forward) > 0.0001f)
++            vecNormalize(&forward);
++        vecCrossProduct(right, forward, camera->upvector);
++        vecNormalize(&right);
++
++        moveVec.x = (right.x * gTouchPanX - forward.x * gTouchPanY) * scale;
++        moveVec.y = (right.y * gTouchPanX - forward.y * gTouchPanY) * scale;
++        moveVec.z = 0.0f;
++
++        vecAddTo(camera->eyeposition, moveVec);
++        vecAddTo(camera->lookatpoint, moveVec);
++        gTouchPanX = 0.0f;
++        gTouchPanY = 0.0f;
++        UserAction |= CAM_USER_MOVED;
++    }
++#endif
++
+     if (camMouseX || camMouseY)
+     {
+         if (keyIsHit(RMOUSE_BUTTON))
+diff --git a/src/Game/CameraCommand.c b/src/Game/CameraCommand.c
+index b20cdcfc..fbb509e2 100644
+--- a/src/Game/CameraCommand.c
++++ b/src/Game/CameraCommand.c
+@@ -269,6 +269,13 @@ static const double INV_TAN_FOVConstant = 0.767327207;
+ udword NewSetFocusPoint(CameraStackEntry *curentry, real32 *targetDistance)
+ {
+ udword numShipsFocusOn = curentry->focus.numShips;
++#ifdef __IPHONEOS__
++    extern bool32 gTouchPanningNow;
++    if (gTouchPanningNow) {
++        curentry->focus.numShips = 0;
++        numShipsFocusOn = 0;
++    }
++#endif
+ udword i;
+ Ship *ship;
+ real32 minx,maxx,miny,maxy,minz,maxz, radius, closezoom, minimumZoom;
+diff --git a/src/Game/Options.c b/src/Game/Options.c
+index 301f0572..c3fd2a36 100644
+--- a/src/Game/Options.c
++++ b/src/Game/Options.c
+@@ -1266,7 +1266,11 @@ void opOptionsAcceptHelper(char* name, featom* atom, char* linkName)
+     opReloading = TRUE;
+     opOldDeviceIndex = opDeviceIndex;
+ 
+-#ifndef __EMSCRIPTEN__
++#ifdef __IPHONEOS__
++    if (opResChanged()) {
++        utyChangeResolution(opSaveMAIN_WindowWidth, opSaveMAIN_WindowHeight, opSaveMAIN_WindowDepth);
++    }
++#elif !defined(__EMSCRIPTEN__)
+     if (opResChanged() || opDeviceIndex != opRenderCurrentSelected)
+     {
+         if (opResHackSupported())
+diff --git a/src/Game/TaskBar.c b/src/Game/TaskBar.c
+index 11829d8a..f074fc84 100644
+--- a/src/Game/TaskBar.c
++++ b/src/Game/TaskBar.c
+@@ -98,6 +98,7 @@ fonthandle tbObjectiveFont = 0;
+ bool32 tbDisable = FALSE;
+ 
+ bool32 tbForceTaskbarVar = FALSE;
++bool32 gPinBottomTaskbar = FALSE;
+ 
+ bool32 tbTaskBarActive = FALSE;
+ //bool32 mommyblink;
+@@ -246,6 +247,9 @@ udword tbBumperProcess(regionhandle region, smemsize ID, udword event, udword da
+     }
+     else if (event == RPE_Exit)
+     {
++#ifdef __IPHONEOS__
++        if (gPinBottomTaskbar) return 0;
++#endif
+         if((tutorial==TUTORIAL_ONLY) &&
+            (!tutEnable.bTaskbarClose) &&
+            (!tbForceTaskbarVar))
+diff --git a/src/SDL/glinc.h b/src/SDL/glinc.h
+index 6f5a59cb..b1a9a3d4 100644
+--- a/src/SDL/glinc.h
++++ b/src/SDL/glinc.h
+@@ -215,7 +215,14 @@ static inline void glVertex3fv(const GLfloat *v) {
+ 
+ #else
+ 
+-#ifdef __EMSCRIPTEN__
++#if defined(__IPHONEOS__)
++
++#define GL_GLEXT_PROTOTYPES 1
++#include <GL/gl.h>
++#include <GL/glext.h>
++void initialize_gl4es(void);
++
++#elif defined(__EMSCRIPTEN__)
+ 
+ #include <GL/glew.h>
+ #include <SDL2/SDL_opengl.h>
+diff --git a/src/SDL/main.c b/src/SDL/main.c
+index c6bfd3f5..492cee57 100644
+--- a/src/SDL/main.c
++++ b/src/SDL/main.c
+@@ -242,7 +242,7 @@ bool32 noMinimizeAltTab = FALSE;
+ //options altered by a password function:
+ bool32 mainCDCheckEnabled = TRUE;
+ 
+-char networkVersion[MAX_NETWORKVERSION_STRING_LEN] = "GardensOfKadesh";
++char networkVersion[MAX_NETWORKVERSION_STRING_LEN] = "Virtualni Kutak";
+ 
+ char languageVersion[50] = "";    // constructed at beginning of program
+ 
+@@ -1682,6 +1682,356 @@ udword keyLanguageTranslate(udword wParam)
+     Description : SDL event handling for the application
+     Inputs      : pEvent - Pointer to the event to handle
+ ----------------------------------------------------------------------------*/
++#ifdef __IPHONEOS__
++#include <math.h>
++extern sdword camMouseX;
++extern sdword camMouseY;
++extern bool32 tbForceTaskbarVar;
++extern bool32 gPinBottomTaskbar;
++extern bool32 gFocusActive;
++real32 gTouchPanX = 0.0f;
++real32 gTouchPanY = 0.0f;
++bool32 gPanModeActive = FALSE;
++bool32 gTouchPanningNow = FALSE;
++static bool32 gPendingLeftDown = FALSE;
++static int gDelayedMoveCountdown = 0;
++
++extern bool32 iOS_HandleHUDTouch(sdword x, sdword y, bool32 isDown);
++extern void iOS_UpdateHUDTimers(void);
++extern void iOS_TapKeyHeld(udword scancode, bool32 withCtrl);
++
++static FILE *gInputLog = NULL;
++void iOS_LogInput(const char *fmt, ...) {
++    if (!gInputLog) {
++        gInputLog = fopen("homeworld_input.log", "w");
++        if (gInputLog) setvbuf(gInputLog, NULL, _IONBF, 0);
++    }
++    if (gInputLog) {
++        va_list ap;
++        va_start(ap, fmt);
++        fprintf(gInputLog, "[%u] ", SDL_GetTicks());
++        vfprintf(gInputLog, fmt, ap);
++        fprintf(gInputLog, "\n");
++        va_end(ap);
++    }
++}
++
++typedef struct {
++    bool32 active;
++    SDL_FingerID id;
++    float x;
++    float y;
++} TouchSlot;
++
++static TouchSlot gTouches[8];
++static int gActiveTouchCount = 0;
++static bool32 gTouchLeftDown = FALSE;
++static bool32 gTouchRightDown = FALSE;
++static bool32 gTouchConsumedByHUD = FALSE;
++static bool32 gWasMultiTouch = FALSE;
++static int gTwoFingerMode = 0; // 0 = undecided, 1 = ROTATE, 2 = ZOOM
++static bool32 gTouchMoved = FALSE;
++static bool32 gLongPressTriggered = FALSE;
++static Uint32 gFirstFingerDownTime = 0;
++static float gFirstFingerDownX = 0.0f;
++static float gFirstFingerDownY = 0.0f;
++static Uint32 gLastTapTime = 0;
++static float gLastTapX = 0.0f;
++static float gLastTapY = 0.0f;
++static float gPrevTwoFingerX = 0.0f;
++static float gPrevTwoFingerY = 0.0f;
++static float gPrevPinchDist = 0.0f;
++static float gStartTwoFingerX = 0.0f;
++static float gStartTwoFingerY = 0.0f;
++static float gStartPinchDist = 0.0f;
++static float gVirtualCursorX = 590.0f;
++static float gVirtualCursorY = 410.0f;
++
++static void iOS_SetCursor(float normX, float normY) {
++    if (normX < 0.0f) normX = 0.0f;
++    if (normX > 1.0f) normX = 1.0f;
++    if (normY < 0.0f) normY = 0.0f;
++    if (normY > 1.0f) normY = 1.0f;
++    gVirtualCursorX = normX * (float)MAIN_WindowWidth;
++    gVirtualCursorY = normY * (float)MAIN_WindowHeight;
++    mousePositionSet((sdword)gVirtualCursorX, (sdword)gVirtualCursorY);
++}
++
++static void iOS_SendRightClick(void) {
++    iOS_LogInput("RIGHT-CLICK sent at (%.0f, %.0f)", gVirtualCursorX, gVirtualCursorY);
++    keyPressDown(RMOUSE_BUTTON);
++    keyPressUp(RMOUSE_BUTTON);
++}
++
++void iOS_UpdateTouchTimers(void) {
++    iOS_UpdateHUDTimers();
++    if (gDelayedMoveCountdown > 0) {
++        gDelayedMoveCountdown--;
++        if (gDelayedMoveCountdown == 0) {
++            iOS_LogInput("1F LONG-PRESS -> MOVE (MKEY held 3 frames)");
++            iOS_TapKeyHeld(MKEY, FALSE);
++        }
++    }
++    if (gActiveTouchCount == 1 && !gWasMultiTouch && !gTouchConsumedByHUD && !gPanModeActive &&
++        (gPendingLeftDown || gTouchLeftDown) && !gTouchMoved && !gLongPressTriggered) {
++        Uint32 now = SDL_GetTicks();
++        if (now - gFirstFingerDownTime >= 350) {
++            gLongPressTriggered = TRUE;
++            gPendingLeftDown = FALSE;
++            if (gTouchLeftDown) {
++                keyPressUp(LMOUSE_BUTTON);
++                keyPressUp(LMOUSE_DOUBLE);
++                gTouchLeftDown = FALSE;
++            }
++            iOS_LogInput("1F LONG-PRESS -> MOVE (MKEY held 3 frames)");
++            iOS_TapKeyHeld(MKEY, FALSE);
++        }
++    }
++}
++static void iOS_HandleTouchEvent(SDL_Event *pEvent) {
++    if (mouseDisabled) return;
++
++    if (pEvent->type == SDL_FINGERDOWN) {
++        int slot = -1;
++        for (int i = 0; i < 8; i++) {
++            if (!gTouches[i].active) { slot = i; break; }
++        }
++        if (slot != -1) {
++            gTouches[slot].active = TRUE;
++            gTouches[slot].id = pEvent->tfinger.fingerId;
++            gTouches[slot].x = pEvent->tfinger.x;
++            gTouches[slot].y = pEvent->tfinger.y;
++            gActiveTouchCount++;
++        }
++
++        if (gActiveTouchCount == 1) {
++            Uint32 now = SDL_GetTicks();
++            float px = pEvent->tfinger.x * (float)MAIN_WindowWidth;
++            float py = pEvent->tfinger.y * (float)MAIN_WindowHeight;
++            float dx = px - gLastTapX;
++            float dy = py - gLastTapY;
++            float distSq = dx * dx + dy * dy;
++
++            if (iOS_HandleHUDTouch((sdword)px, (sdword)py, TRUE)) {
++                gTouchConsumedByHUD = TRUE;
++                return;
++            }
++
++            gTouchConsumedByHUD = FALSE;
++            gWasMultiTouch = FALSE;
++            iOS_SetCursor(pEvent->tfinger.x, pEvent->tfinger.y);
++
++            if (gPanModeActive) {
++                gFocusActive = FALSE;
++                gTouchPanningNow = TRUE;
++                return;
++            }
++
++            gTouchMoved = FALSE;
++            gLongPressTriggered = FALSE;
++            gFirstFingerDownTime = now;
++            gFirstFingerDownX = px;
++            gFirstFingerDownY = py;
++
++            if (now - gLastTapTime <= 320 && distSq <= (45.0f * 45.0f)) {
++                gLastTapTime = 0;
++                gLongPressTriggered = TRUE;
++                iOS_LogInput("1F DOUBLE-TAP triggered at (%.0f, %.0f)", px, py);
++                iOS_SendRightClick();
++            } else {
++                gPendingLeftDown = TRUE;
++                gTouchLeftDown = FALSE;
++            }
++        } else if (gActiveTouchCount == 2 && gTouchConsumedByHUD) {
++            iOS_SetCursor(pEvent->tfinger.x, pEvent->tfinger.y);
++            return;
++        } else if (gActiveTouchCount == 2) {
++            gWasMultiTouch = TRUE;
++            gLastTapTime = 0;
++            if (gTouchLeftDown) {
++                keyPressUp(LMOUSE_BUTTON);
++                keyPressUp(LMOUSE_DOUBLE);
++                gTouchLeftDown = FALSE;
++            }
++            int idx[2] = {-1, -1}, c = 0;
++            for (int i = 0; i < 8 && c < 2; i++) {
++                if (gTouches[i].active) idx[c++] = i;
++            }
++            if (c == 2) {
++                float x1 = gTouches[idx[0]].x * (float)MAIN_WindowWidth;
++                float y1 = gTouches[idx[0]].y * (float)MAIN_WindowHeight;
++                float x2 = gTouches[idx[1]].x * (float)MAIN_WindowWidth;
++                float y2 = gTouches[idx[1]].y * (float)MAIN_WindowHeight;
++                gStartTwoFingerX = gPrevTwoFingerX = 0.5f * (x1 + x2);
++                gStartTwoFingerY = gPrevTwoFingerY = 0.5f * (y1 + y2);
++                gStartPinchDist = gPrevPinchDist = sqrtf((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
++                camMouseX = 0;
++                camMouseY = 0;
++                keyPressDown(RMOUSE_BUTTON);
++                gTouchRightDown = TRUE;
++                gTwoFingerMode = 0;
++                iOS_LogInput("2F DOWN: mid=(%.0f,%.0f) dist=%.1f", gStartTwoFingerX, gStartTwoFingerY, gStartPinchDist);
++            }
++        } else if (gActiveTouchCount >= 3) {
++            gWasMultiTouch = TRUE;
++            if (gTouchRightDown) {
++                keyPressUp(RMOUSE_BUTTON);
++                gTouchRightDown = FALSE;
++            }
++            if (gTwoFingerMode == 2) {
++                keyPressUp(LMOUSE_BUTTON);
++            }
++            gTwoFingerMode = 0;
++            iOS_LogInput("3F DOWN: Camera Pan mode active");
++        }
++    } else if (pEvent->type == SDL_FINGERMOTION) {
++        for (int i = 0; i < 8; i++) {
++            if (gTouches[i].active && gTouches[i].id == pEvent->tfinger.fingerId) {
++                gTouches[i].x = pEvent->tfinger.x;
++                gTouches[i].y = pEvent->tfinger.y;
++                break;
++            }
++        }
++
++        if (gActiveTouchCount == 1 && !gWasMultiTouch) {
++            if (gTouchConsumedByHUD) return;
++            if (gPanModeActive) {
++                gTouchPanX += pEvent->tfinger.dx * (float)MAIN_WindowWidth * 1.4f;
++                gTouchPanY -= pEvent->tfinger.dy * (float)MAIN_WindowHeight * 1.4f;
++                return;
++            }
++            float px = pEvent->tfinger.x * (float)MAIN_WindowWidth;
++            float py = pEvent->tfinger.y * (float)MAIN_WindowHeight;
++            float dx = px - gFirstFingerDownX;
++            float dy = py - gFirstFingerDownY;
++            if ((dx * dx + dy * dy) > (18.0f * 18.0f)) {
++                gTouchMoved = TRUE;
++                if (gPendingLeftDown && !gLongPressTriggered) {
++                    gPendingLeftDown = FALSE;
++                    mouseLClick();
++                    keyPressDown(LMOUSE_BUTTON);
++                    gTouchLeftDown = TRUE;
++                }
++            }
++            iOS_UpdateTouchTimers();
++            if (gLongPressTriggered || gDelayedMoveCountdown > 0) {
++                return;
++            }
++            iOS_SetCursor(pEvent->tfinger.x, pEvent->tfinger.y);
++        } else if (gActiveTouchCount == 2 && gTouchConsumedByHUD) {
++            iOS_SetCursor(pEvent->tfinger.x, pEvent->tfinger.y);
++            return;
++        } else if (gActiveTouchCount == 2) {
++            int idx[2] = {-1, -1}, c = 0;
++            for (int i = 0; i < 8 && c < 2; i++) {
++                if (gTouches[i].active) idx[c++] = i;
++            }
++            if (c == 2) {
++                float x1 = gTouches[idx[0]].x * (float)MAIN_WindowWidth;
++                float y1 = gTouches[idx[0]].y * (float)MAIN_WindowHeight;
++                float x2 = gTouches[idx[1]].x * (float)MAIN_WindowWidth;
++                float y2 = gTouches[idx[1]].y * (float)MAIN_WindowHeight;
++                float midX = 0.5f * (x1 + x2);
++                float midY = 0.5f * (y1 + y2);
++                float dist = sqrtf((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
++
++                if (gTwoFingerMode == 0) {
++                    float totalPan = hypotf(midX - gStartTwoFingerX, midY - gStartTwoFingerY);
++                    float totalPinch = fabsf(dist - gStartPinchDist);
++                    if (totalPan >= 14.0f || totalPinch >= 14.0f) {
++                        if (totalPinch > totalPan * 1.25f) {
++                            gTwoFingerMode = 2;
++                            keyPressDown(LMOUSE_BUTTON);
++                            iOS_LogInput("2F LOCKED -> ZOOM");
++                        } else {
++                            gTwoFingerMode = 1;
++                            iOS_LogInput("2F LOCKED -> ROTATE");
++                        }
++                        gPrevTwoFingerX = midX;
++                        gPrevTwoFingerY = midY;
++                        gPrevPinchDist = dist;
++                    }
++                    return;
++                }
++
++                if (gTwoFingerMode == 1) {
++                    float dMidX = midX - gPrevTwoFingerX;
++                    float dMidY = midY - gPrevTwoFingerY;
++                    gPrevTwoFingerX = midX;
++                    gPrevTwoFingerY = midY;
++                    camMouseX += (sdword)(dMidX * 2.6f);
++                    camMouseY += (sdword)(dMidY * 2.6f);
++                } else if (gTwoFingerMode == 2) {
++                    float dPinch = dist - gPrevPinchDist;
++                    gPrevPinchDist = dist;
++                    camMouseX = 0;
++                    camMouseY += (sdword)(dPinch * 2.5f);
++                }
++            }
++        } else if (gActiveTouchCount >= 3) {
++            gTouchPanningNow = TRUE;
++            gTouchPanX += pEvent->tfinger.dx * (float)MAIN_WindowWidth * 1.6f;
++            gTouchPanY -= pEvent->tfinger.dy * (float)MAIN_WindowHeight * 1.6f;
++        }
++    } else if (pEvent->type == SDL_FINGERUP) {
++        for (int i = 0; i < 8; i++) {
++            if (gTouches[i].active && gTouches[i].id == pEvent->tfinger.fingerId) {
++                gTouches[i].active = FALSE;
++                if (gActiveTouchCount > 0) gActiveTouchCount--;
++                break;
++            }
++        }
++
++        if (gActiveTouchCount < 2 && gTwoFingerMode != 0) {
++            if (gTwoFingerMode == 2) {
++                keyPressUp(LMOUSE_BUTTON);
++            }
++            gTwoFingerMode = 0;
++            camMouseX = 0;
++            camMouseY = 0;
++        }
++
++        if (gActiveTouchCount == 0) {
++            if (gTouchConsumedByHUD) {
++                float upX = pEvent->tfinger.x * (float)MAIN_WindowWidth;
++                float upY = pEvent->tfinger.y * (float)MAIN_WindowHeight;
++                iOS_HandleHUDTouch((sdword)upX, (sdword)upY, FALSE);
++                gTouchConsumedByHUD = FALSE;
++                return;
++            }
++            if (gPendingLeftDown) {
++                gPendingLeftDown = FALSE;
++                if (!gWasMultiTouch && !gLongPressTriggered) {
++                    mouseLClick();
++                    iOS_TapKeyHeld(LMOUSE_BUTTON, FALSE);
++                    gLastTapTime = SDL_GetTicks();
++                    gLastTapX = pEvent->tfinger.x * (float)MAIN_WindowWidth;
++                    gLastTapY = pEvent->tfinger.y * (float)MAIN_WindowHeight;
++                }
++            }
++            if (gTouchLeftDown) {
++                keyPressUp(LMOUSE_BUTTON);
++                keyPressUp(LMOUSE_DOUBLE);
++                gTouchLeftDown = FALSE;
++                if (!gWasMultiTouch && !gTouchMoved && !gLongPressTriggered) {
++                    gLastTapTime = SDL_GetTicks();
++                    gLastTapX = pEvent->tfinger.x * (float)MAIN_WindowWidth;
++                    gLastTapY = pEvent->tfinger.y * (float)MAIN_WindowHeight;
++                }
++            }
++            if (gTouchRightDown) {
++                keyPressUp(RMOUSE_BUTTON);
++                keyPressUp(RMOUSE_DOUBLE);
++                gTouchRightDown = FALSE;
++            }
++            gWasMultiTouch = FALSE;
++            camMouseX = 0;
++            camMouseY = 0;
++        }
++    }
++}
++#endif
++
+ void HandleEvent(SDL_Event const* pEvent) {
+     extern bool32 utilPlayingIntro;
+ 
+@@ -1779,6 +2129,14 @@ void HandleEvent(SDL_Event const* pEvent) {
+             CommandProcess(pEvent->user.code);
+             return;
+ 
++#ifdef __IPHONEOS__
++        case SDL_FINGERDOWN:
++        case SDL_FINGERMOTION:
++        case SDL_FINGERUP:
++            iOS_HandleTouchEvent(pEvent);
++            return;
++#endif
++
+         case SDL_MOUSEBUTTONDOWN:
+             if (!mouseDisabled)
+             {
+@@ -2086,6 +2444,8 @@ void main_loop() {
+         }
+     }
+ 
++    iOS_UpdateTouchTimers();
++    iOS_UpdateTouchTimers();
+     utyTasksDispatch(); // execute all tasks
+ 
+     if (opTimerActive) {
+@@ -2132,6 +2492,32 @@ int EMSCRIPTEN_KEEPALIVE main_postinit(int argc, char* argv[]) {
+   // continue on
+ 
+ #else
++#ifdef __IPHONEOS__
++extern SDL_Window *sdlwindow;
++static void ios_main_loop(void *userdata) {
++    (void)userdata;
++    static int loopTick = 0;
++    if (loopTick < 5 || loopTick == 60 || loopTick == 180) {
++        printf("ios_main_loop tick=%d, utyRenderTask=%p\n", loopTick, utyRenderTask);
++    }
++    loopTick++;
++    SDL_Event event;
++    while (SDL_PollEvent(&event)) {
++        HandleEvent(&event);
++        if (event.type == SDL_QUIT) {
++            SDL_Quit();
++            return;
++        }
++    }
++    utyTasksDispatch();
++    if (opTimerActive) {
++        if (taskTimeElapsed > (opTimerStart + opTimerLength)) {
++            opTimerExpired();
++        }
++    }
++}
++#endif
++
+ int main (int argc, char* argv[])
+ {
+ #endif
+@@ -2140,6 +2526,21 @@ int main (int argc, char* argv[])
+     static HANDLE hMapping;
+ #endif
+     static bool32 preInit;
++#ifdef __IPHONEOS__
++    {
++        const char *home = getenv("HOME");
++        if (home) {
++            chdir(home);
++            freopen("homeworld_boot.log", "a", stdout);
++            freopen("homeworld_boot.log", "a", stderr);
++            setvbuf(stdout, NULL, _IONBF, 0);
++            setvbuf(stderr, NULL, _IONBF, 0);
++            printf("=== Entered SDL_main() ===\n");
++            SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
++            printf("iOS working directory: %s\n", home);
++        }
++    }
++#endif
+ 
+ #ifdef _WIN32
+     //check to see if a copy of the program already running and just exit if so.
+@@ -2277,6 +2678,10 @@ int main (int argc, char* argv[])
+ #ifdef __EMSCRIPTEN__
+         // 0 fps means to use requestAnimationFrame; non-0 means to use setTimeout.
+         emscripten_set_main_loop(main_loop, 0, 1);
++#elif defined(__IPHONEOS__)
++        printf("Starting SDL_iPhoneSetAnimationCallback on sdlwindow=%p\n", sdlwindow);
++        SDL_iPhoneSetAnimationCallback(sdlwindow, 1, ios_main_loop, NULL);
++        return 0;
+ #else
+ 
+         bool32 breakMainLoop = FALSE;
+diff --git a/src/SDL/mouse.c b/src/SDL/mouse.c
+index 7dc3bc75..84bd116a 100644
+--- a/src/SDL/mouse.c
++++ b/src/SDL/mouse.c
+@@ -1847,6 +1847,13 @@ void mousePoll(void)
+     mouseCursorYPosition = mousePoint.y - clientRect.y0;
+     */
+ 
++#ifdef __IPHONEOS__
++    if (mouseClip)
++    {
++        mouseClipPointToRect(&mouseCursorXPosition, &mouseCursorYPosition, &mouseClipRect);
++    }
++    return;
++#endif
+     if (mouseClip)
+     {
+         SDL_GetRelativeMouseState(&tmpX, &tmpY);
+diff --git a/src/SDL/render.c b/src/SDL/render.c
+index cdd9e5ae..17761b11 100644
+--- a/src/SDL/render.c
++++ b/src/SDL/render.c
+@@ -30,6 +30,35 @@
+ #include "FastMath.h"
+ #include "File.h"
+ #include "font.h"
++#ifdef __IPHONEOS__
++#include <dlfcn.h>
++static unsigned int g_iosFBO = 0;
++static unsigned int g_iosRBO = 0;
++static void (*real_glGetIntegerv)(unsigned int, int*) = NULL;
++static void (*real_glBindFramebuffer)(unsigned int, unsigned int) = NULL;
++static void (*real_glBindRenderbuffer)(unsigned int, unsigned int) = NULL;
++static void (*real_glGetRenderbufferParameteriv)(unsigned int, unsigned int, int*) = NULL;
++static void (*real_glBlitFramebuffer)(int, int, int, int, int, int, int, int, unsigned int, unsigned int) = NULL;
++static void (*real_glReadPixels)(int, int, int, int, unsigned int, unsigned int, void*) = NULL;
++
++static void iOS_CaptureRealGLES(void) {
++    real_glGetIntegerv = dlsym(RTLD_DEFAULT, "glGetIntegerv");
++    real_glBindFramebuffer = dlsym(RTLD_DEFAULT, "glBindFramebuffer");
++    real_glBindRenderbuffer = dlsym(RTLD_DEFAULT, "glBindRenderbuffer");
++    real_glGetRenderbufferParameteriv = dlsym(RTLD_DEFAULT, "glGetRenderbufferParameteriv");
++    real_glBlitFramebuffer = dlsym(RTLD_DEFAULT, "glBlitFramebuffer");
++    real_glReadPixels = dlsym(RTLD_DEFAULT, "glReadPixels");
++    if (real_glGetIntegerv) {
++        int fbo = 0, rbo = 0;
++        real_glGetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &fbo);
++        real_glGetIntegerv(0x8CA7 /* GL_RENDERBUFFER_BINDING */, &rbo);
++        g_iosFBO = (unsigned int)fbo;
++        g_iosRBO = (unsigned int)rbo;
++        printf("Captured real Apple GLES FBO=%u, RBO=%u, blit=%p\n", g_iosFBO, g_iosRBO, real_glBlitFramebuffer);
++    }
++}
++#endif
++
+ #include "glinc.h"
+ #include "Globals.h"
+ #include "Gun.h"
+@@ -150,7 +179,7 @@ static EGLContext egl_context = EGL_NO_CONTEXT;
+ static EGLConfig egl_config;
+ #else
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(__IPHONEOS__)
+ PFNGLBINDBUFFERPROC glBindBuffer = 0;
+ PFNGLDELETEBUFFERSPROC glDeleteBuffers = 0;
+ PFNGLGENBUFFERSPROC glGenBuffers = 0;
+@@ -896,6 +925,12 @@ bool32 setupPixelFormat()
+ 
+     /* Create OpenGL window. */
+     flags = SDL_WINDOW_OPENGL;
++#ifdef __IPHONEOS__
++    flags |= SDL_WINDOW_ALLOW_HIGHDPI;
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++#endif
+ 
+ #ifdef _WIN32
+     HRESULT hr = SetProcessDPIAware();
+@@ -920,6 +955,13 @@ bool32 setupPixelFormat()
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++#ifdef __IPHONEOS__
++    if (MAIN_WindowWidth < MAIN_WindowHeight) {
++        int tmp = MAIN_WindowWidth;
++        MAIN_WindowWidth = MAIN_WindowHeight;
++        MAIN_WindowHeight = tmp;
++    }
++#endif
+     if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+         MAIN_WindowWidth, MAIN_WindowHeight, flags)))
+         return FALSE;
+@@ -1007,6 +1049,15 @@ bool32 setupPixelFormat()
+ 
+     if(!(glcontext = SDL_GL_CreateContext(sdlwindow)))
+         return FALSE;
++#ifdef __IPHONEOS__
++    iOS_CaptureRealGLES();
++    printf("Calling initialize_gl4es()...\n");
++    initialize_gl4es();
++    printf("GL_VENDOR: %s\n", glGetString(GL_VENDOR));
++    printf("GL_RENDERER: %s\n", glGetString(GL_RENDERER));
++    printf("GL_VERSION: %s\n", glGetString(GL_VERSION));
++
++#endif
+ #endif
+ 
+     SDL_GL_SetSwapInterval(1);
+@@ -1017,6 +1068,19 @@ bool32 setupPixelFormat()
+ 
+     // query actual resolution we render into (e.g. in fullscreen desktop mode it may be different from requested)
+     SDL_GL_GetDrawableSize(sdlwindow, &MAIN_WindowWidthActual, &MAIN_WindowHeightActual);
++#ifdef __IPHONEOS__
++    if (MAIN_WindowWidth < MAIN_WindowHeight) {
++        int tmp = MAIN_WindowWidth;
++        MAIN_WindowWidth = MAIN_WindowHeight;
++        MAIN_WindowHeight = tmp;
++    }
++    MAIN_WindowWidth = 1180;
++    MAIN_WindowHeight = 820;
++    MAIN_WindowWidthActual = 2360;
++    MAIN_WindowHeightActual = 1640;
++    glViewport(0, 0, 2360, 1640);
++    iOS_CaptureRealGLES();
++#endif
+     printf("UI resolution: %dx%d\n", MAIN_WindowWidth, MAIN_WindowHeight);
+     printf("Render resolution: %dx%d\n", MAIN_WindowWidthActual, MAIN_WindowHeightActual);
+ 
+@@ -1025,7 +1089,7 @@ bool32 setupPixelFormat()
+ 	lastDepth  = MAIN_WindowDepth;
+ 	lastFull   = fullScreen;
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(__IPHONEOS__)
+     glBindBuffer = SDL_GL_GetProcAddress("glBindBuffer");
+     glDeleteBuffers = SDL_GL_GetProcAddress("glDeleteBuffers");
+     glGenBuffers = SDL_GL_GetProcAddress("glGenBuffers");
+@@ -3778,6 +3842,333 @@ void rndDrawScissorBars(bool32 scissorEnabled)
+     Outputs     : Clears frame buffer, renders regions, draws mouse, swaps buffers.
+     Return      : void
+ ----------------------------------------------------------------------------*/
++#ifdef __IPHONEOS__
++extern bool32 tbForceTaskbarVar;
++extern bool32 gPinBottomTaskbar;
++extern bool32 gPanModeActive;
++extern bool32 gTouchPanningNow;
++extern void iOS_LogInput(const char *fmt, ...);
++
++static bool32 gGroupDrawerOpen = FALSE;
++static bool32 gGroupAssigned[10] = {0};
++static int gActiveTacticIdx = 1;
++static int gActiveFormationIdx = -1;
++static bool32 gShiftElevActive = FALSE;
++static bool32 gSensorsActive = FALSE;
++static bool32 gOverlayActive = FALSE;
++bool32 gFocusActive = FALSE;
++static int gPressedHudBtn = -1;
++static Uint32 gHudPressStartTime = 0;
++static bool32 gHudLongPressDone = FALSE;
++
++static int gPendingKeyHoldFrames = 0;
++static udword gPendingKeyCode = 0;
++static bool32 gPendingKeyWithCtrl = FALSE;
++
++void iOS_TapKeyHeld(udword scancode, bool32 withCtrl) {
++    if (gPendingKeyHoldFrames > 0) {
++        keyPressUp(gPendingKeyCode);
++        if (gPendingKeyWithCtrl) keyPressUp(CONTROLKEY);
++    }
++    gPendingKeyCode = scancode;
++    gPendingKeyWithCtrl = withCtrl;
++    gPendingKeyHoldFrames = 3;
++    if (withCtrl) keyPressDown(CONTROLKEY);
++    keyPressDown(scancode);
++}
++
++static void iOS_TriggerGroupKey(int grpIdx, bool32 assign) {
++    udword scancode = (grpIdx == 9) ? ZEROKEY : (ONEKEY + grpIdx);
++    iOS_TapKeyHeld(scancode, assign);
++    if (assign) {
++        gGroupAssigned[grpIdx] = TRUE;
++        iOS_LogInput("HUD GROUP ASSIGNED (held 3 frames): group %d", grpIdx + 1);
++    } else {
++        iOS_LogInput("HUD GROUP SELECTED (held 3 frames): group %d", grpIdx + 1);
++    }
++}
++
++void iOS_UpdateHUDTimers(void) {
++    if (gPendingKeyHoldFrames > 0) {
++        gPendingKeyHoldFrames--;
++        if (gPendingKeyHoldFrames == 0) {
++            keyPressUp(gPendingKeyCode);
++            if (gPendingKeyWithCtrl) {
++                keyPressUp(CONTROLKEY);
++            }
++        }
++    }
++    if (gPressedHudBtn >= 10 && gPressedHudBtn <= 19 && !gHudLongPressDone) {
++        if (SDL_GetTicks() - gHudPressStartTime >= 380) {
++            int grpIdx = gPressedHudBtn - 10;
++            gHudLongPressDone = TRUE;
++            iOS_TriggerGroupKey(grpIdx, TRUE);
++        }
++    }
++    if (gPinBottomTaskbar) {
++        tbForceTaskbarVar = TRUE;
++    }
++}
++
++static int iOS_HitTestHUD(sdword x, sdword y) {
++    const sdword bx = 14;
++    const sdword bw = 82;
++    const sdword bh = 34;
++    const sdword gap = 6;
++    const sdword leftTopY = 92;
++
++    if (x >= bx && x <= bx + bw) {
++        if (y >= leftTopY && y <= leftTopY + bh) return 0;
++        if (y >= leftTopY + (bh + gap) && y <= leftTopY + 2 * bh + gap) return 1;
++        if (y >= leftTopY + 2 * (bh + gap) && y <= leftTopY + 3 * bh + 2 * gap) return 2;
++
++        sdword startY = leftTopY + 3 * (bh + gap) + 4;
++        int slotIndex = 0;
++        for (int i = 0; i < 10; i++) {
++            if (!gGroupDrawerOpen && !gGroupAssigned[i]) continue;
++            sdword gy = startY + slotIndex * (bh + 4);
++            if (y >= gy && y <= gy + bh) return 10 + i;
++            slotIndex++;
++        }
++    }
++
++    const sdword fw = 84;
++    const sdword fh = 30;
++    const sdword fgap = 6;
++    sdword totalFW = 7 * fw + 6 * fgap;
++    sdword fStartX = (MAIN_WindowWidth - totalFW) / 2;
++    if (y >= 12 && y <= 12 + fh) {
++        for (int i = 0; i < 7; i++) {
++            sdword fx = fStartX + i * (fw + fgap);
++            if (x >= fx && x <= fx + fw) return 20 + i;
++        }
++    }
++
++    const sdword tw = 114;
++    const sdword th = 30;
++    const sdword tgap = 8;
++    sdword totalTW = 3 * tw + 2 * tgap;
++    sdword tStartX = (MAIN_WindowWidth - totalTW) / 2;
++    sdword tY = 12 + fh + 6;
++    if (y >= tY && y <= tY + th) {
++        for (int i = 0; i < 3; i++) {
++            sdword tx = tStartX + i * (tw + tgap);
++            if (x >= tx && x <= tx + tw) return 30 + i;
++        }
++    }
++
++    // Symmetrical bottom-left stack: MOVE, SHIFT (3D Elev + Multi-select), PAN
++    const sdword mbx = 14;
++    const sdword mbw = 88;
++    const sdword mbh = 36;
++    const sdword mgap = 6;
++    sdword totalBottomH = 3 * mbh + 2 * mgap;
++    sdword moveY = MAIN_WindowHeight - leftTopY - totalBottomH;
++    sdword elevY = moveY + mbh + mgap;
++    sdword panY  = elevY + mbh + mgap;
++    if (x >= mbx && x <= mbx + mbw) {
++        if (y >= moveY && y <= moveY + mbh) return 40;
++        if (y >= elevY && y <= elevY + mbh) return 41;
++        if (y >= panY  && y <= panY  + mbh) return 42;
++    }
++
++    // Centered right-edge column (12 buttons: FOCUS, SENSORS, OVERLAY, BUILD, RESEARCH, LAUNCH, DOCK, GUARD, HARVEST, SPECIAL, HYPER, STOP)
++    const sdword rbw = 96;
++    const sdword rbh = 29;
++    const sdword rgap = 4;
++    sdword rbx = MAIN_WindowWidth - rbw - 14;
++    sdword rightStartY = (MAIN_WindowHeight - (12 * rbh + 11 * rgap)) / 2;
++    if (x >= rbx && x <= rbx + rbw) {
++        for (int i = 0; i < 12; i++) {
++            sdword ry = rightStartY + i * (rbh + rgap);
++            if (y >= ry && y <= ry + rbh) return 50 + i;
++        }
++    }
++
++    return -1;
++}
++bool32 iOS_HandleHUDTouch(sdword x, sdword y, bool32 isDown) {
++    int hitBtn = iOS_HitTestHUD(x, y);
++
++    if (isDown) {
++        if (hitBtn != -1) {
++            gPressedHudBtn = hitBtn;
++            gHudPressStartTime = SDL_GetTicks();
++            gHudLongPressDone = FALSE;
++            if (hitBtn == 41) {
++                gShiftElevActive = !gShiftElevActive;
++                if (gShiftElevActive) keyPressDown(SHIFTKEY);
++                else keyPressUp(SHIFTKEY);
++                iOS_LogInput("HUD SHIFT = %d", gShiftElevActive);
++            } else if (hitBtn == 42) {
++                gPanModeActive = !gPanModeActive;
++                if (!gPanModeActive) gTouchPanningNow = FALSE;
++                iOS_LogInput("HUD PAN MODE = %d", gPanModeActive);
++            }
++            return TRUE;
++        }
++        return FALSE;
++    } else {
++        if (gPressedHudBtn != -1) {
++            int btn = gPressedHudBtn;
++            gPressedHudBtn = -1;
++            if (!gHudLongPressDone) {
++                if (btn == 0) {
++                    iOS_TapKeyHeld(ESCKEY, FALSE);
++                } else if (btn == 1) {
++                    gPinBottomTaskbar = !gPinBottomTaskbar;
++                    tbForceTaskbarVar = gPinBottomTaskbar;
++                    if (gPinBottomTaskbar) {
++                        mousePositionSet(MAIN_WindowWidth / 2, MAIN_WindowHeight - 1);
++                    } else {
++                        mousePositionSet(MAIN_WindowWidth / 2, MAIN_WindowHeight / 2);
++                    }
++                } else if (btn == 2) {
++                    gGroupDrawerOpen = !gGroupDrawerOpen;
++                } else if (btn >= 10 && btn <= 19) {
++                    iOS_TriggerGroupKey(btn - 10, FALSE);
++                } else if (btn >= 20 && btn <= 26) {
++                    int fIdx = btn - 20;
++                    iOS_TapKeyHeld(F2KEY + 3 + fIdx, FALSE);
++                    gActiveFormationIdx = fIdx;
++                } else if (btn >= 30 && btn <= 32) {
++                    int tIdx = btn - 30;
++                    iOS_TapKeyHeld(F2KEY + tIdx, FALSE);
++                    gActiveTacticIdx = tIdx;
++                } else if (btn == 40) {
++                    iOS_TapKeyHeld(MKEY, FALSE);
++                } else if (btn == 50) {
++                    gFocusActive = !gFocusActive;
++                    gTouchPanningNow = FALSE;
++                    iOS_TapKeyHeld(FKEY, FALSE);
++                } else if (btn == 51) {
++                    gSensorsActive = !gSensorsActive;
++                    iOS_TapKeyHeld(TILDEKEY, FALSE);
++                } else if (btn == 52) {
++                    gOverlayActive = !gOverlayActive;
++                    iOS_TapKeyHeld(CAPSLOCKKEY, FALSE);
++                } else if (btn == 53) {
++                    iOS_TapKeyHeld(BKEY, FALSE);
++                } else if (btn == 54) {
++                    iOS_TapKeyHeld(RKEY, FALSE);
++                } else if (btn == 55) {
++                    iOS_TapKeyHeld(LKEY, FALSE);
++                } else if (btn == 56) {
++                    iOS_TapKeyHeld(DKEY, FALSE);
++                } else if (btn == 57) {
++                    iOS_TapKeyHeld(GKEY, FALSE);
++                } else if (btn == 58) {
++                    iOS_TapKeyHeld(HKEY2, FALSE);
++                } else if (btn == 59) {
++                    iOS_TapKeyHeld(ZKEY, FALSE);
++                } else if (btn == 60) {
++                    iOS_TapKeyHeld(JKEY, FALSE);
++                } else if (btn == 61) {
++                    iOS_TapKeyHeld(IKEY, FALSE);
++                }
++            }
++            return TRUE;
++        }
++        return FALSE;
++    }
++}
++
++static void iOS_DrawHWButton(sdword x, sdword y, sdword w, sdword h, const char *label, bool32 neonActive, bool32 pressed) {
++    rectangle r = { x, y, x + w, y + h };
++    rectangle inner = { x + 2, y + 2, x + w - 2, y + h - 2 };
++    color bg = pressed ? colRGBA(0, 175, 255, 230) : (neonActive ? colRGBA(0, 105, 185, 205) : colRGBA(4, 18, 36, 175));
++    color border = (pressed || neonActive) ? colRGBA(0, 240, 255, 255) : colRGBA(0, 145, 215, 220);
++    color textCol = (pressed || neonActive) ? colRGBA(215, 255, 255, 255) : colRGBA(110, 210, 255, 245);
++
++    primRectSolid2(&r, bg);
++    primRectOutline2(&r, 1, border);
++    if (neonActive || pressed) {
++        primRectOutline2(&inner, 1, colRGBA(90, 250, 255, 230));
++    }
++    primLine2(x, y, x + 6, y, colRGBA(0, 245, 255, 255));
++    primLine2(x, y, x, y + 6, colRGBA(0, 245, 255, 255));
++    primLine2(x + w - 6, y + h, x + w, y + h, colRGBA(0, 245, 255, 255));
++    primLine2(x + w, y + h - 6, x + w, y + h, colRGBA(0, 245, 255, 255));
++
++    sdword tw = fontWidth((char*)label);
++    sdword th = fontHeight((char*)label);
++    fontPrint(x + (w - tw) / 2, y + (h - th) / 2, textCol, (char*)label);
++}
++
++extern void iOS_UpdateTouchTimers(void);
++static void iOS_DrawTouchHUD(void) {
++    iOS_UpdateTouchTimers();
++
++    const sdword bx = 14;
++    const sdword bw = 82;
++    const sdword bh = 34;
++    const sdword gap = 6;
++    const sdword leftTopY = 92;
++
++    fontMakeCurrent(selGroupFont2);
++
++    iOS_DrawHWButton(bx, leftTopY, bw, bh, "ESC", FALSE, gPressedHudBtn == 0);
++    iOS_DrawHWButton(bx, leftTopY + (bh + gap), bw, bh, "MENU", gPinBottomTaskbar, gPressedHudBtn == 1);
++    iOS_DrawHWButton(bx, leftTopY + 2 * (bh + gap), bw, bh, "1-10", gGroupDrawerOpen, gPressedHudBtn == 2);
++
++    sdword startY = leftTopY + 3 * (bh + gap) + 4;
++    int slotIndex = 0;
++    for (int i = 0; i < 10; i++) {
++        if (!gGroupDrawerOpen && !gGroupAssigned[i]) continue;
++        char numStr[8];
++        snprintf(numStr, sizeof(numStr), "%d", i + 1);
++        sdword gy = startY + slotIndex * (bh + 4);
++        iOS_DrawHWButton(bx, gy, bw, bh, numStr, gGroupAssigned[i], gPressedHudBtn == (10 + i));
++        slotIndex++;
++    }
++
++    const char *formNames[7] = { "DELTA", "BROAD", "X", "CLAW", "WALL", "SPHERE", "CUSTOM" };
++    const sdword fw = 84;
++    const sdword fh = 30;
++    const sdword fgap = 6;
++    sdword fStartX = (MAIN_WindowWidth - (7 * fw + 6 * fgap)) / 2;
++    for (int i = 0; i < 7; i++) {
++        sdword fx = fStartX + i * (fw + fgap);
++        iOS_DrawHWButton(fx, 12, fw, fh, formNames[i], gActiveFormationIdx == i, gPressedHudBtn == (20 + i));
++    }
++
++    const char *tacNames[3] = { "EVASIVE", "NEUTRAL", "AGGRESSIVE" };
++    const sdword tw = 114;
++    const sdword th = 30;
++    const sdword tgap = 8;
++    sdword tStartX = (MAIN_WindowWidth - (3 * tw + 2 * tgap)) / 2;
++    sdword tY = 12 + fh + 6;
++    for (int i = 0; i < 3; i++) {
++        sdword tx = tStartX + i * (tw + tgap);
++        iOS_DrawHWButton(tx, tY, tw, th, tacNames[i], gActiveTacticIdx == i, gPressedHudBtn == (30 + i));
++    }
++
++    const sdword mbx = 14;
++    const sdword mbw = 88;
++    const sdword mbh = 36;
++    const sdword mgap = 6;
++    sdword totalBottomH = 3 * mbh + 2 * mgap;
++    sdword moveY = MAIN_WindowHeight - leftTopY - totalBottomH;
++    sdword elevY = moveY + mbh + mgap;
++    sdword panY  = elevY + mbh + mgap;
++    iOS_DrawHWButton(mbx, moveY, mbw, mbh, "MOVE", FALSE, gPressedHudBtn == 40);
++    iOS_DrawHWButton(mbx, elevY, mbw, mbh, "SHIFT", gShiftElevActive, gPressedHudBtn == 41);
++    iOS_DrawHWButton(mbx, panY,  mbw, mbh, "PAN", gPanModeActive, gPressedHudBtn == 42);
++
++    const char *rightNames[12] = { "FOCUS", "SENSORS", "OVERLAY", "BUILD", "RESEARCH", "LAUNCH", "DOCK", "GUARD", "HARVEST", "SPECIAL", "HYPER", "STOP" };
++    const sdword rbw = 96;
++    const sdword rbh = 29;
++    const sdword rgap = 4;
++    sdword rbx = MAIN_WindowWidth - rbw - 14;
++    sdword rightStartY = (MAIN_WindowHeight - (12 * rbh + 11 * rgap)) / 2;
++    for (int i = 0; i < 12; i++) {
++        sdword ry = rightStartY + i * (rbh + rgap);
++        bool32 active = (i == 0 && gFocusActive) || (i == 1 && gSensorsActive) || (i == 2 && gOverlayActive);
++        iOS_DrawHWButton(rbx, ry, rbw, rbh, rightNames[i], active, gPressedHudBtn == (50 + i));
++    }
++}
++#endif
++
+ DEFINE_TASK(rndRenderTask)
+ {
+     static sdword index;
+@@ -3840,7 +4231,43 @@ DEFINE_TASK(rndRenderTask)
+         primErrorMessagePrint();
+         //default rendering scheme is primitives on. any
+         //functions which want it off should set it back on when done
++#ifdef __IPHONEOS__
++        {
++            GLint curVP[4] = {0};
++            glGetIntegerv(GL_VIEWPORT, curVP);
++            if (curVP[2] == 0 || curVP[3] == 0) {
++                MAIN_WindowWidth = 1180;
++                MAIN_WindowHeight = 820;
++                MAIN_WindowWidthActual = 2360;
++                MAIN_WindowHeightActual = 1640;
++                glViewport(0, 0, 2360, 1640);
++            }
++        }
++#endif
+         regFunctionsDraw();                                 //render all regions
++#ifdef __IPHONEOS__
++        {
++            static FILE *rlog = NULL;
++            static int rframe = 0;
++            if (!rlog) {
++                rlog = fopen("homeworld_render.log", "w");
++                if (rlog) setvbuf(rlog, NULL, _IONBF, 0);
++            }
++            if (rlog && (rframe < 10 || rframe == 60 || rframe == 120)) {
++                GLint vp[4] = {0}, sc[4] = {0};
++                glGetIntegerv(GL_VIEWPORT, vp);
++                glGetIntegerv(GL_SCISSOR_BOX, sc);
++                GLenum err = glGetError();
++                unsigned char gl4px[4] = {0};
++                glReadPixels(590, 410, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, gl4px);
++                fprintf(rlog, "rframe=%d rndFrameCount=%u err=0x%x vp=(%d,%d,%d,%d) scissor_en=%d sc=(%d,%d,%d,%d) gl4es_px(590,410)=%u,%u,%u,%u\n",
++                        rframe, rndFrameCount, err, vp[0], vp[1], vp[2], vp[3],
++                        (int)glIsEnabled(GL_SCISSOR_TEST), sc[0], sc[1], sc[2], sc[3],
++                        gl4px[0], gl4px[1], gl4px[2], gl4px[3]);
++            }
++            rframe++;
++        }
++#endif
+         primErrorMessagePrint();
+         rndFrameCount++;                                    //update frame count
+         //draw partial scissor window, if applicable
+@@ -3942,6 +4369,9 @@ DEFINE_TASK(rndRenderTask)
+             }
+         }
+ 
++#ifdef __IPHONEOS__
++        iOS_DrawTouchHUD();
++#endif
+         // set the cursor type, reset the variables then draw the mouse cursor
+         mouseSelectCursorSetting();
+         mouseSetCursorSetting();
+@@ -4645,6 +5075,21 @@ void rndClear(void)
+     Outputs     :
+     Return      :
+ ----------------------------------------------------------------------------*/
++void iOS_RefreshWindowAfterSceneActive(void) {
++    if (sdlwindow) {
++        printf("iOS_RefreshWindowAfterSceneActive: resizing SDL window to 1180x820 (2360x1640)...\n");
++        SDL_SetWindowSize(sdlwindow, 1180, 820);
++        MAIN_WindowWidth = 1180;
++        MAIN_WindowHeight = 820;
++        MAIN_WindowWidthActual = 2360;
++        MAIN_WindowHeightActual = 1640;
++        if (glcontext) {
++            SDL_GL_MakeCurrent(sdlwindow, glcontext);
++            glViewport(0, 0, 2360, 1640);
++        }
++    }
++}
++
+ void rndFlush(void)
+ {
+     glFlush();
+@@ -4652,6 +5097,38 @@ void rndFlush(void)
+ #ifdef HW_ENABLE_GLES
+     eglSwapBuffers(egl_display, egl_surface);
+ #else
++#ifdef __IPHONEOS__
++    glFinish();
++    static int swapCount = 0;
++    if (real_glGetIntegerv && real_glBindFramebuffer && g_iosFBO != 0) {
++        int curFBO = 0;
++        real_glGetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &curFBO);
++        if (swapCount < 5 || swapCount == 60 || swapCount == 120) {
++            int rbW = -1, rbH = -1;
++            if (real_glGetRenderbufferParameteriv && g_iosRBO != 0) {
++                real_glBindRenderbuffer(0x8D41, g_iosRBO);
++                real_glGetRenderbufferParameteriv(0x8D41, 0x8D42 /* GL_RENDERBUFFER_WIDTH */, &rbW);
++                real_glGetRenderbufferParameteriv(0x8D41, 0x8D43 /* GL_RENDERBUFFER_HEIGHT */, &rbH);
++            }
++            unsigned char px[4] = {0};
++            if (real_glReadPixels) real_glReadPixels(590, 410, 1, 1, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, px);
++            printf("Frame %d: curFBO=%d, g_iosFBO=%u, RBO_size=%dx%d, px(590,410)=%u,%u,%u,%u\n",
++                   swapCount, curFBO, g_iosFBO, rbW, rbH, px[0], px[1], px[2], px[3]);
++        }
++        if ((unsigned int)curFBO != g_iosFBO && real_glBlitFramebuffer) {
++            real_glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, (unsigned int)curFBO);
++            real_glBindFramebuffer(0x8CA9 /* GL_DRAW_FRAMEBUFFER */, g_iosFBO);
++            real_glBlitFramebuffer(0, 0, MAIN_WindowWidth, MAIN_WindowHeight,
++                                   0, 0, MAIN_WindowWidth, MAIN_WindowHeight,
++                                   0x4000 /* GL_COLOR_BUFFER_BIT */, 0x2600 /* GL_NEAREST */);
++        }
++        real_glBindFramebuffer(0x8D40 /* GL_FRAMEBUFFER */, g_iosFBO);
++        if (real_glBindRenderbuffer && g_iosRBO != 0) {
++            real_glBindRenderbuffer(0x8D41 /* GL_RENDERBUFFER */, g_iosRBO);
++        }
++    }
++    if (swapCount < 5 || swapCount == 60 || swapCount == 120) swapCount++;
++#endif
+     SDL_GL_SwapWindow(sdlwindow);
+ #endif
+ }
+diff --git a/src/SDL/rinit.c b/src/SDL/rinit.c
+index 2d31afca..b70dcfca 100644
+--- a/src/SDL/rinit.c
++++ b/src/SDL/rinit.c
+@@ -491,6 +491,13 @@ int rinEnumerateDevices(void)
+     {
+         rinCopyModes(dev, &primaryDev);
+     }
++#ifdef __IPHONEOS__
++    rinAddMode(dev, 1024, 768, 32);
++    rinAddMode(dev, 1180, 820, 32);
++    rinAddMode(dev, 1475, 1025, 32);
++    rinAddMode(dev, 1770, 1230, 32);
++    rinAddMode(dev, 2360, 1640, 32);
++#endif
+     rinSortModes(dev);
+     gldev = dev;
+     nDevices++;
+diff --git a/src/SDL/utility.c b/src/SDL/utility.c
+index 62ec11f3..b12bddc8 100644
+--- a/src/SDL/utility.c
++++ b/src/SDL/utility.c
+@@ -4866,6 +4866,14 @@ bool32 utyChangeResolution(sdword width, sdword height, sdword depth) {
+ #ifdef __EMSCRIPTEN__
+     rndAspectRatio = (GLfloat)width/(GLfloat)height;
+     glViewport(0, 0, width, height);
++#elif defined(__IPHONEOS__)
++    if (width < height) { sdword t = width; width = height; height = t; }
++    MAIN_WindowWidth = width;
++    MAIN_WindowHeight = height;
++    MAIN_WindowWidthActual = 2360;
++    MAIN_WindowHeightActual = 1640;
++    rndAspectRatio = (GLfloat)width/(GLfloat)height;
++    glViewport(0, 0, 2360, 1640);
+ #endif
+ 
+     ghMainRegion->rect.x1 = width;
